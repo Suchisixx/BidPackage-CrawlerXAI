@@ -1,0 +1,47 @@
+from app.models.tender import TenderMasterRecord
+from app.validator.dedup import compute_fingerprint, deduplicate_records
+
+
+def test_fingerprint_ignores_accents_case_and_punctuation():
+    fp1 = compute_fingerprint(
+        "Tư vấn lập ĐTM - Dự án KCN Tân Phú!",
+        "Ban QLDA ĐTXD Tỉnh Đồng Nai",
+    )
+    fp2 = compute_fingerprint(
+        "tu van lap dtm du an kcn tan phu",
+        "ban qlda dtxd tinh dong nai",
+    )
+    assert fp1 == fp2
+
+
+def test_dedup_keeps_higher_priority_and_merges_urls():
+    fp = compute_fingerprint("Gói thầu ĐTM", "Sở NN&MT")
+    rec_agg = TenderMasterRecord(
+        fingerprint_hash=fp,
+        source_id="SRC_AGG_DAUTHAU",
+        source_name="DauThau.asia",
+        source_priority=2,
+        region="Miền Nam",
+        tender_name="Gói thầu ĐTM",
+        investor="Sở NN&MT",
+        source_url="https://dauthau.asia/123",
+        document_urls=["https://dauthau.asia/doc1.pdf"],
+    )
+    rec_official = TenderMasterRecord(
+        fingerprint_hash=fp,
+        source_id="SRC_HCM_SNNMT",
+        source_name="Sở NN&MT TP.HCM",
+        source_priority=1,
+        region="TP.HCM",
+        tender_name="Gói thầu ĐTM",
+        investor="Sở NN&MT",
+        source_url="https://sonnmt.hochiminhcity.gov.vn/123",
+        document_urls=["https://sonnmt.hochiminhcity.gov.vn/file.pdf"],
+    )
+    merged, count = deduplicate_records([rec_agg, rec_official])
+    assert count == 1
+    assert len(merged) == 1
+    assert merged[0].source_priority == 1
+    assert merged[0].source_url == "https://sonnmt.hochiminhcity.gov.vn/123"
+    assert "https://dauthau.asia/123" in merged[0].additional_urls
+    assert len(merged[0].document_urls) == 2

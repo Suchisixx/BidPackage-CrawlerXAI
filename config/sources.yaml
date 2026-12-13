@@ -1,0 +1,189 @@
+# Cấu hình danh sách nguồn quét cho ETC AI Tender Intelligence - South Edition
+
+global_settings:
+  user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36"
+  request_timeout: 30
+  delay_between_requests: 1.5
+  max_pages_per_source: 3
+
+sources:
+  # ==========================================
+  # NHÓM 1: NGUỒN CHÍNH THỨC (PRIORITY 1)
+  # ==========================================
+  - id: "SRC_HCM_SNNMT"
+    name: "Sở Nông nghiệp và Môi trường TP.HCM"
+    group: "GROUP_1_OFFICIAL"
+    priority: 1
+    enabled: true
+    region: "TP.HCM"
+    base_url: "https://sonnmt.hochiminhcity.gov.vn"
+    target_urls:
+      - "https://sonnmt.hochiminhcity.gov.vn/"
+    fetcher_type: "playwright_dom"
+    selectors:
+      item_list: "a[href*='/article/'], a[href*='chao-gia'], a[href*='thong-bao'], a[href*='moi-thau'], a"
+      title: "h1, .article-title, .title"
+      content: ".article-content, .content-detail, article, main"
+      published_date: ".publish-date, .date, time"
+
+  - id: "SRC_TNI_SNNMT"
+    name: "Sở Nông nghiệp và Môi trường Tây Ninh"
+    group: "GROUP_1_OFFICIAL"
+    priority: 1
+    enabled: true
+    region: "Tây Ninh"
+    base_url: "https://snnmt.tayninh.gov.vn"
+    target_urls:
+      - "https://snnmt.tayninh.gov.vn/thong-tin-chuyen-nganh"
+      - "https://snnmt.tayninh.gov.vn/"
+    fetcher_type: "static_html"
+    selectors:
+      item_list: "a[href*='thong-tin'], a[href*='dau-thau'], a[href*='bao-gia'], a[href*='tin-tuc']"
+      title: "h1, .title"
+      content: ".journal-content-article, .detail-content, article, main"
+      published_date: ".publish-date, .date, time"
+
+  - id: "SRC_AGI_SNNMT"
+    name: "Sở Nông nghiệp và Môi trường An Giang"
+    group: "GROUP_1_OFFICIAL"
+    priority: 1
+    enabled: true
+    region: "An Giang"
+    base_url: "https://snnmt.angiang.gov.vn"
+    target_urls:
+      - "https://snnmt.angiang.gov.vn/thong-bao"
+      - "https://snnmt.angiang.gov.vn/"
+    fetcher_type: "static_html"
+    selectors:
+      item_list: ".view-content a, a[href*='thong-bao'], a[href*='moi-goi']"
+      title: "h1.page-title, h1"
+      content: ".node__content, .field--name-body, article, main"
+      published_date: ".date, time"
+
+  - id: "SRC_DNA_SNNMT"
+    name: "Sở Nông nghiệp và Môi trường Đồng Nai"
+    group: "GROUP_1_OFFICIAL"
+    priority: 1
+    enabled: false
+    region: "Đồng Nai"
+    base_url: "https://snnmt.dongnai.gov.vn"
+    target_urls:
+      - "https://snnmt.dongnai.gov.vn/"
+    fetcher_type: "static_html"
+    selectors:
+      item_list: ".news-item a, .list-news a, a"
+      title: "h1"
+      content: ".detail-content, article, main"
+
+  - id: "SRC_CTH_SNNMT"
+    name: "Sở Nông nghiệp và Môi trường Cần Thơ"
+    group: "GROUP_1_OFFICIAL"
+    priority: 1
+    enabled: false
+    region: "Cần Thơ"
+    base_url: "https://sonnmt.cantho.gov.vn"
+    target_urls:
+      - "https://sonnmt.cantho.gov.vn/trang-chu"
+    fetcher_type: "static_html"
+    selectors:
+      item_list: "a"
+      title: "h1"
+      content: ".content-detail, article, main"
+
+  - id: "SRC_HCM_UCCI"
+    name: "Ban QLDA ĐTXD Hạ tầng Đô thị TP.HCM"
+    group: "GROUP_1_OFFICIAL"
+    priority: 1
+    enabled: false
+    region: "TP.HCM"
+    base_url: "https://ucci.hochiminhcity.gov.vn"
+    target_urls:
+      - "https://ucci.hochiminhcity.gov.vn/"
+    fetcher_type: "static_html"
+
+  - id: "SRC_NAT_MSC"
+    name: "Hệ thống Mạng đấu thầu Quốc gia (Bộ Tài chính)"
+    group: "GROUP_1_OFFICIAL"
+    priority: 1
+    enabled: true
+    region: "Miền Nam"
+    base_url: "https://muasamcong.mof.gov.vn"
+    target_urls:
+      - "https://muasamcong.mof.gov.vn/web/guest/contractor-selection?render=index"
+    fetcher_type: "playwright_api"
+    search_keywords:
+      - "đánh giá tác động môi trường"
+      - "giấy phép môi trường"
+      - "tư vấn môi trường"
+      - "xử lý nước thải"
+      - "bảo vệ môi trường"
+      - "kiểm kê khí nhà kính"
+
+  # ==========================================
+  # NHÓM 2: WEBSITE ĐẤU THẦU TRONG NƯỚC (PRIORITY 2)
+  # ==========================================
+  - id: "SRC_AGG_DAUTHAU"
+    name: "Hệ sinh thái Đấu Thầu (DauThau.asia)"
+    group: "GROUP_2_AGGREGATOR"
+    priority: 2
+    enabled: true
+    region: "Miền Nam"
+    base_url: "https://dauthau.asia"
+    target_urls:
+      - "https://dauthau.asia/thongbao/moithau/"
+      - "https://dauthau.asia/khlcnt/"
+    fetcher_type: "playwright_dom"
+    selectors:
+      item_list: "a[href*='/thongbao/moithau/'], a[href*='/khlcnt/']"
+      title: "h1"
+      content: ".content, .detail, main, article"
+    search_keywords:
+      - "báo cáo đánh giá tác động môi trường"
+      - "giấy phép môi trường"
+      - "tư vấn môi trường"
+      - "xử lý nước thải"
+
+  # ==========================================
+  # NHÓM 3: WEBSITE CHỦ ĐẦU TƯ & KCN (PRIORITY 3)
+  # ==========================================
+  - id: "SRC_INV_SAWACO"
+    name: "Tổng Công ty Cấp nước Sài Gòn (SAWACO)"
+    group: "GROUP_3_INVESTOR"
+    priority: 3
+    enabled: true
+    region: "TP.HCM"
+    base_url: "https://sawaco.com.vn"
+    target_urls:
+      - "https://sawaco.com.vn/"
+    fetcher_type: "playwright_dom"
+    selectors:
+      item_list: "a[href*='dau-thau'], a[href*='thong-bao'], a[href*='chao-gia'], a"
+      title: "h1, .title"
+      content: ".detail-content, .article-content, article, main"
+
+  - id: "SRC_INV_BIWASE"
+    name: "Tổng Công ty Nước - Môi trường Bình Dương (BIWASE)"
+    group: "GROUP_3_INVESTOR"
+    priority: 3
+    enabled: true
+    region: "Bình Dương"
+    base_url: "https://biwase.com.vn"
+    target_urls:
+      - "https://biwase.com.vn/thong-bao-moi-thau"
+      - "https://biwase.com.vn/"
+    fetcher_type: "static_html"
+    selectors:
+      item_list: "a[href*='dau-thau'], a[href*='thong-bao'], a[href*='moi-thau']"
+      title: "h1, .title"
+      content: ".detail-content, .content, article, main"
+
+  - id: "SRC_INV_SONADEZI"
+    name: "Tổng Công ty Phát triển KCN SONADEZI"
+    group: "GROUP_3_INVESTOR"
+    priority: 3
+    enabled: false
+    region: "Đồng Nai"
+    base_url: "https://sonadezi.com.vn"
+    target_urls:
+      - "https://sonadezi.com.vn/"
+    fetcher_type: "static_html"
