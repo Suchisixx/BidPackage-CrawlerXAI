@@ -1,37 +1,8 @@
 import unicodedata
 from dataclasses import dataclass, field
 
+from app.constants.regions import SOUTH_VIETNAM_KEYWORDS
 from app.models.tender import ApprovalDecision, TenderAIResult
-
-# Danh sách tỉnh/TP khu vực Miền Nam (Đông Nam Bộ + ĐBSCL)
-SOUTH_VIETNAM_KEYWORDS = (
-    "tp.hcm",
-    "tp hcm",
-    "hồ chí minh",
-    "bình dương",
-    "đồng nai",
-    "bà rịa",
-    "vũng tàu",
-    "tây ninh",
-    "bình phước",
-    "long an",
-    "tiền giang",
-    "bến tre",
-    "trà vinh",
-    "vĩnh long",
-    "đồng tháp",
-    "an giang",
-    "kiên giang",
-    "cần thơ",
-    "hậu giang",
-    "sóc trăng",
-    "bạc liêu",
-    "cà mau",
-    "miền nam",
-    "đồng bằng sông cửu long",
-    "đbscl",
-    "đông nam bộ",
-)
 
 CONSULTING_CORE_MARKERS = (
     "đtm",

@@ -75,3 +75,48 @@ def test_excel_master_writes_7_columns_and_old_new_formula(tmp_path):
     storage.save_records([], summary)
     backups = list((tmp_path / "backups").glob("backup_*.xlsx"))
     assert len(backups) == 1
+
+    known_urls, known_vers = storage.get_known_keys()
+    assert "https://example.com/bai-viet-chi-tiet-123" in known_urls
+    assert isinstance(known_vers, dict)
+
+
+def test_excel_master_tracks_run_history_per_scan_session(tmp_path):
+    excel_file = tmp_path / "ETC_Tender_Master.xlsx"
+    storage = ExcelMasterStorage(excel_file)
+
+    r1 = TenderMasterRecord(
+        fingerprint_hash=compute_fingerprint("Gói lần 1", "CĐT A"),
+        source_id="SRC_1",
+        source_name="Nguồn 1",
+        source_priority=1,
+        region="TP.HCM",
+        tender_name="Gói lần 1",
+        source_url="https://example.com/1",
+        run_id="2026-12-19_09-00-00",
+    )
+    r2 = TenderMasterRecord(
+        fingerprint_hash=compute_fingerprint("Gói lần 2", "CĐT B"),
+        source_id="SRC_1",
+        source_name="Nguồn 1",
+        source_priority=1,
+        region="TP.HCM",
+        tender_name="Gói lần 2",
+        source_url="https://example.com/2",
+        run_id="2026-12-19_10-00-00",
+    )
+
+    s1 = RunSummary(started_at="2026-12-19 09:00:00", finished_at="2026-12-19 09:01:00")
+    s2 = RunSummary(started_at="2026-12-19 10:00:00", finished_at="2026-12-19 10:01:00")
+    storage.save_records([r1], s1, run_id="2026-12-19_09-00-00")
+    storage.save_records([r2], s2, run_id="2026-12-19_10-00-00")
+
+    history = storage.load_run_history()
+    assert len(history) == 2
+    assert history[0].run_id == "2026-12-19_10-00-00"
+
+    run1_recs = storage.get_records_for_run("2026-12-19_09-00-00")
+    run2_recs = storage.get_records_for_run("2026-12-19_10-00-00")
+    assert [r.tender_name for r in run1_recs] == ["Gói lần 1"]
+    assert [r.tender_name for r in run2_recs] == ["Gói lần 2"]
+    assert len(storage.get_records_for_run("ALL")) == 2

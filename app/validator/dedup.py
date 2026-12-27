@@ -1,6 +1,7 @@
 import hashlib
 import re
 import unicodedata
+from typing import Optional
 
 from app.models.tender import TenderMasterRecord
 
@@ -16,18 +17,38 @@ def normalize_for_fingerprint(text: str | None) -> str:
     if not text:
         return ""
     clean = _strip_accents(text).lower()
-    # Bỏ tiền tố mã thông báo mời thầu / KHLCNT (VD: IB2600612727-00, PL2600409937)
     clean = re.sub(r"^(?:ib|pl|tbmt|khlcnt)\s*\d{6,14}(?:-\d+)?[\s:-]*", "", clean)
     clean = re.sub(r"[^a-z0-9]+", " ", clean).strip()
     return clean
 
 
-def compute_fingerprint(tender_name: str | None, investor: str | None) -> str:
-    """Tạo mã định danh chống trùng lặp từ Tên gói thầu + Chủ đầu tư."""
+def compute_fingerprint(
+    tender_name: str | None,
+    investor: str | None,
+    notify_no: Optional[str] = None,
+) -> str:
+    """
+    Tạo mã định danh chống trùng lặp:
+    - Nếu có mã TBMT (notify_no từ Mua sắm công): ưu tiên khóa theo mã TBMT để bản đăng lại/điều chỉnh (-00/-01) gộp làm 1.
+    - Ngược lại: dùng Tên gói thầu + Chủ đầu tư.
+    """
+    if notify_no and notify_no.strip():
+        # Bỏ hậu tố phiên bản (-00, -01) nếu lỡ điền kèm vào notify_no
+        base_no = re.sub(r"-\d{2}$", "", notify_no.strip().upper())
+        raw_key = f"msc:{base_no}"
+        return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()[:16]
+
     norm_name = normalize_for_fingerprint(tender_name)
     norm_inv = normalize_for_fingerprint(investor)
     raw_key = f"{norm_name}|{norm_inv}"
     return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()[:16]
+
+
+def _version_num(ver: Optional[str]) -> int:
+    if not ver:
+        return -1
+    digits = re.sub(r"\D", "", ver)
+    return int(digits) if digits else -1
 
 
 def merge_two_records(
@@ -35,11 +56,17 @@ def merge_two_records(
 ) -> TenderMasterRecord:
     """
     Gộp 2 bản ghi trùng fingerprint_hash:
-    - Giữ bản ghi từ nguồn có priority nhỏ hơn (Ưu tiên 1 > 2 > 3).
-    - Nếu cùng priority, giữ bản mới hơn nhưng bảo toàn ghi chú thủ công (`etc_notes`).
-    - Bổ sung URL nguồn phụ vào `additional_urls`.
+    - Nếu cùng mã TBMT mà bản mới có notify_version cao hơn (VD: 01 > 00) -> cập nhật thông tin từ bản mới.
+    - Ngược lại: giữ bản ghi từ nguồn có priority nhỏ hơn (Ưu tiên 1 > 2 > 3).
+    - Bảo toàn ghi chú thủ công (`etc_notes`) và gộp `additional_urls` + `document_urls`.
     """
-    if incoming.source_priority < existing.source_priority:
+    if (
+        incoming.notify_no
+        and existing.notify_no
+        and _version_num(incoming.notify_version) > _version_num(existing.notify_version)
+    ):
+        primary, secondary = incoming.model_copy(deep=True), existing
+    elif incoming.source_priority < existing.source_priority:
         primary, secondary = incoming.model_copy(deep=True), existing
     else:
         primary, secondary = existing.model_copy(deep=True), incoming
@@ -54,14 +81,12 @@ def merge_two_records(
             urls.append(u)
     primary.additional_urls = urls
 
-    # Gộp document_urls không trùng lặp
     doc_urls = list(primary.document_urls)
     for d in secondary.document_urls:
         if d and d not in doc_urls:
             doc_urls.append(d)
     primary.document_urls = doc_urls
 
-    # Bảo toàn ghi chú thủ công của nhân viên ETC
     if existing.etc_notes and not primary.etc_notes:
         primary.etc_notes = existing.etc_notes
 

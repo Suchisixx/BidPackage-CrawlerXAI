@@ -45,3 +45,38 @@ def test_dedup_keeps_higher_priority_and_merges_urls():
     assert merged[0].source_url == "https://sonnmt.hochiminhcity.gov.vn/123"
     assert "https://dauthau.asia/123" in merged[0].additional_urls
     assert len(merged[0].document_urls) == 2
+
+
+def test_dedup_by_notify_no_updates_newer_version():
+    fp1 = compute_fingerprint("Gói thầu ĐTM v0", "Chủ đầu tư A", notify_no="IB2600612727")
+    fp2 = compute_fingerprint("Gói thầu ĐTM (điều chỉnh)", "Chủ đầu tư A", notify_no="IB2600612727-01")
+    assert fp1 == fp2
+
+    rec_v0 = TenderMasterRecord(
+        fingerprint_hash=fp1,
+        source_id="SRC_NAT_MSC",
+        source_name="MSC",
+        source_priority=1,
+        region="TP.HCM",
+        tender_name="Gói thầu ĐTM v0",
+        closing_date="2026-12-01T14:00:00",
+        source_url="https://muasamcong.mof.gov.vn/v0",
+        notify_no="IB2600612727",
+        notify_version="00",
+    )
+    rec_v1 = TenderMasterRecord(
+        fingerprint_hash=fp2,
+        source_id="SRC_NAT_MSC",
+        source_name="MSC",
+        source_priority=1,
+        region="TP.HCM",
+        tender_name="Gói thầu ĐTM (điều chỉnh)",
+        closing_date="2026-12-10T14:00:00",
+        source_url="https://muasamcong.mof.gov.vn/v1",
+        notify_no="IB2600612727",
+        notify_version="01",
+    )
+    merged, count = deduplicate_records([rec_v0, rec_v1])
+    assert count == 1
+    assert merged[0].notify_version == "01"
+    assert merged[0].closing_date == "2026-12-10T14:00:00"

@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import shutil
@@ -10,7 +11,7 @@ from openpyxl.formatting.rule import CellIsRule
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from app.models.tender import RunSummary, ScoreBreakdown, TenderMasterRecord
+from app.models.tender import RunHistoryEntry, RunSummary, ScoreBreakdown, TenderMasterRecord
 from app.validator.deadline import evaluate_deadline, parse_iso_vn
 from app.validator.dedup import merge_two_records
 
@@ -62,9 +63,74 @@ class ExcelMasterStorage:
     def __init__(self, master_path: Path | str) -> None:
         self.master_path = Path(master_path)
         self.backup_dir = self.master_path.parent / "backups"
+        self.history_path = self.master_path.parent / "run_history.json"
         self.temp_path = self.master_path.with_name(
             f"{self.master_path.stem}_temp{self.master_path.suffix}"
         )
+
+    def load_run_history(self) -> list[RunHistoryEntry]:
+        """Đọc danh sách các phiên quét (mới nhất lên đầu)."""
+        if not self.history_path.exists():
+            return []
+        try:
+            with open(self.history_path, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            entries = [RunHistoryEntry.model_validate(item) for item in raw]
+            return list(reversed(entries))
+        except Exception as exc:
+            logger.warning("Không đọc được run_history.json: %s", exc)
+            return []
+
+    def _append_run_history(self, entry: RunHistoryEntry) -> None:
+        self.master_path.parent.mkdir(parents=True, exist_ok=True)
+        existing: list[dict] = []
+        if self.history_path.exists():
+            try:
+                with open(self.history_path, "r", encoding="utf-8") as f:
+                    existing = json.load(f)
+            except Exception:
+                existing = []
+        existing.append(entry.model_dump())
+        tmp_hist = self.history_path.with_suffix(".tmp")
+        with open(tmp_hist, "w", encoding="utf-8") as f:
+            json.dump(existing, f, ensure_ascii=False, indent=2)
+        os.replace(tmp_hist, self.history_path)
+
+    def get_records_for_run(self, run_id: str) -> list[TenderMasterRecord]:
+        """Lấy đúng danh sách gói thầu thuộc một phiên quét cụ thể."""
+        all_records = self.load_existing_records()
+        if run_id == "ALL":
+            return all_records
+        if run_id == "LEGACY":
+            history = self.load_run_history()
+            known_fps = {fp for h in history for fp in h.record_fingerprints}
+            return [r for r in all_records if r.fingerprint_hash not in known_fps]
+
+        history = self.load_run_history()
+        target_entry = next((h for h in history if h.run_id == run_id), None)
+        if not target_entry:
+            return [r for r in all_records if r.run_id == run_id]
+        fp_set = set(target_entry.record_fingerprints)
+        return [
+            r for r in all_records if r.fingerprint_hash in fp_set or r.run_id == run_id
+        ]
+
+    def get_known_keys(self) -> tuple[set[str], dict[str, str]]:
+        """Trả về tập URL đã lưu và dict {notify_no: notify_version} để chạy gia tăng."""
+        records = self.load_existing_records()
+        known_urls: set[str] = set()
+        known_notify_versions: dict[str, str] = {}
+        for r in records:
+            if r.source_url:
+                known_urls.add(r.source_url.strip())
+            for u in r.additional_urls:
+                if u:
+                    known_urls.add(u.strip())
+            if r.notify_no:
+                known_notify_versions[r.notify_no.strip().upper()] = str(
+                    r.notify_version or "00"
+                )
+        return known_urls, known_notify_versions
 
     def load_existing_records(self) -> list[TenderMasterRecord]:
         """Đọc các bản ghi hiện có và cập nhật lại trạng thái theo thời điểm hiện tại."""
@@ -162,6 +228,7 @@ class ExcelMasterStorage:
         self,
         incoming_records: list[TenderMasterRecord],
         run_summary: Optional[RunSummary] = None,
+        run_id: Optional[str] = None,
     ) -> tuple[list[TenderMasterRecord], int, int]:
         """Gộp bản ghi cũ + mới, tạo backup và ghi đè an toàn (Atomic Write) theo 7 cột chuẩn."""
         self.master_path.parent.mkdir(parents=True, exist_ok=True)
@@ -307,5 +374,22 @@ class ExcelMasterStorage:
                 f"Không thể ghi đè '{self.master_path}' vì file đang được mở. "
                 f"Dữ liệu mới đã được giữ an toàn tại '{self.temp_path}'."
             ) from exc
+
+        if run_summary is not None:
+            effective_run_id = run_id or datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+            self._append_run_history(
+                RunHistoryEntry(
+                    run_id=effective_run_id,
+                    started_at=run_summary.started_at,
+                    finished_at=run_summary.finished_at,
+                    sources_scanned=run_summary.sources_scanned,
+                    articles_fetched=run_summary.articles_fetched,
+                    articles_passed_prefilter=run_summary.articles_passed_prefilter,
+                    new_records=new_count,
+                    merged_duplicates=merged_count,
+                    record_fingerprints=[r.fingerprint_hash for r in incoming_records],
+                    errors=run_summary.errors,
+                )
+            )
 
         return all_records, new_count, merged_count

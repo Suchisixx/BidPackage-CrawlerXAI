@@ -20,7 +20,7 @@ ApprovalDecision = Literal["DUYỆT", "XEM XÉT", "LOẠI", "THIẾU DỮ LIỆU
 
 
 class RawArticle(BaseModel):
-    """Dữ liệu thô bóc tách từ HTML trước khi qua AI."""
+    """Dữ liệu thô bóc tách từ HTML hoặc API trước khi qua Extractor."""
 
     source_id: str
     source_name: str
@@ -31,6 +31,15 @@ class RawArticle(BaseModel):
     published_date_raw: Optional[str] = None
     html_text: str
     document_urls: list[str] = Field(default_factory=list)
+    # Các trường có cấu trúc (ưu tiên dùng thẳng khi crawl từ API như Mua sắm công)
+    closing_date: Optional[str] = None
+    published_date: Optional[str] = None
+    budget: Optional[str] = None
+    investor: Optional[str] = None
+    notify_no: Optional[str] = None
+    notify_version: Optional[str] = None
+    bid_form: Optional[str] = None
+    locations: list[str] = Field(default_factory=list)
 
 
 class ScoreBreakdown(BaseModel):
@@ -111,6 +120,9 @@ class TenderMasterRecord(BaseModel):
     source_url: str
     additional_urls: list[str] = Field(default_factory=list)
     document_urls: list[str] = Field(default_factory=list)
+    notify_no: Optional[str] = None
+    notify_version: Optional[str] = None
+    run_id: Optional[str] = None
     etc_notes: str = ""
     scraped_at: str = Field(
         default_factory=lambda: datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -128,4 +140,19 @@ class RunSummary(BaseModel):
     ai_processed: int = 0
     new_records: int = 0
     merged_duplicates: int = 0
+    errors: list[str] = Field(default_factory=list)
+
+
+class RunHistoryEntry(BaseModel):
+    """Thông tin một phiên quét để hiển thị & lọc theo từng lần quét trên UI."""
+
+    run_id: str
+    started_at: str
+    finished_at: str
+    sources_scanned: int = 0
+    articles_fetched: int = 0
+    articles_passed_prefilter: int = 0
+    new_records: int = 0
+    merged_duplicates: int = 0
+    record_fingerprints: list[str] = Field(default_factory=list)
     errors: list[str] = Field(default_factory=list)

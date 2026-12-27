@@ -44,6 +44,12 @@ class SourceSelectors(BaseModel):
     published_date: str = ".date, time"
 
 
+class PaginationConfig(BaseModel):
+    param: str = "page"
+    start: int = 1
+    max_pages: int = 2
+
+
 class SourceConfig(BaseModel):
     id: str
     name: str
@@ -56,6 +62,9 @@ class SourceConfig(BaseModel):
     fetcher_type: Literal["static_html", "playwright_dom", "playwright_api"] = (
         "static_html"
     )
+    skip_tender_signal: bool = False
+    ssl_verify: bool = True
+    pagination: Optional[PaginationConfig] = None
     selectors: SourceSelectors = Field(default_factory=SourceSelectors)
     search_keywords: list[str] = Field(default_factory=list)
 
@@ -69,6 +78,8 @@ class KeywordsConfig(BaseModel):
     tender_signals: list[str] = Field(default_factory=list)
     domain_keywords: dict[str, list[str]] = Field(default_factory=dict)
     hard_exclude_title_keywords: list[str] = Field(default_factory=list)
+    negative_title_keywords: list[str] = Field(default_factory=list)
+    consulting_markers: list[str] = Field(default_factory=list)
 
 
 def load_env_settings() -> EnvSettings:

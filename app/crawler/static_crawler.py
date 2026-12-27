@@ -1,7 +1,7 @@
 import logging
 import time
 from typing import Iterable
-from urllib.parse import urljoin, urlparse
+from urllib.parse import parse_qs, urlencode, urljoin, urlparse, urlunparse
 
 import httpx
 from bs4 import BeautifulSoup
@@ -38,6 +38,32 @@ GENERIC_H1_MARKERS = (
     "công ty cp - tổng công ty",
     "sở nông nghiệp và môi trường",
 )
+
+
+def expand_paginated_urls(source: SourceConfig, max_pages_global: int) -> list[str]:
+    """Sinh danh sách URL phân trang từ target_urls và cấu hình pagination."""
+    base_targets = source.target_urls[:max_pages_global]
+    if not source.pagination:
+        return base_targets
+
+    pag = source.pagination
+    max_p = min(pag.max_pages, max_pages_global)
+    expanded: list[str] = []
+    seen: set[str] = set()
+    for url in base_targets:
+        for p_num in range(pag.start, pag.start + max_p):
+            if p_num == pag.start:
+                cand = url
+            else:
+                parsed = urlparse(url)
+                qs = parse_qs(parsed.query)
+                qs[pag.param] = [str(p_num)]
+                new_query = urlencode(qs, doseq=True)
+                cand = urlunparse(parsed._replace(query=new_query))
+            if cand not in seen:
+                seen.add(cand)
+                expanded.append(cand)
+    return expanded
 
 
 def is_probable_detail_url(url: str, target_urls: list[str]) -> bool:
@@ -180,10 +206,28 @@ class StaticHTMLCrawler:
         self.global_cfg = global_cfg
         self.headers = {"User-Agent": global_cfg.user_agent}
 
-    def _fetch_html(self, client: httpx.Client, url: str) -> str:
-        resp = client.get(url, headers=self.headers, follow_redirects=True)
-        resp.raise_for_status()
-        return resp.text
+    def _fetch_html(self, client: httpx.Client, url: str, source_id: str) -> str:
+        last_exc: Exception | None = None
+        for attempt in range(3):
+            try:
+                resp = client.get(url, headers=self.headers, follow_redirects=True)
+                resp.raise_for_status()
+                return resp.text
+            except Exception as exc:
+                last_exc = exc
+                wait_sec = 2 ** attempt
+                logger.warning(
+                    "[%s] Lần thử %d/3 tải %s thất bại (%s). Chờ %ds...",
+                    source_id,
+                    attempt + 1,
+                    url,
+                    exc,
+                    wait_sec,
+                )
+                if attempt < 2:
+                    time.sleep(wait_sec)
+        assert last_exc is not None
+        raise last_exc
 
     def _discover_article_links(
         self, soup: BeautifulSoup, page_url: str, source: SourceConfig
@@ -217,20 +261,26 @@ class StaticHTMLCrawler:
                 links.append((abs_url, title))
         return links
 
-    def crawl_source(self, source: SourceConfig, max_articles: int = 30) -> list[RawArticle]:
-        """Quét danh sách bài viết từ một nguồn HTML tĩnh."""
+    def crawl_source(
+        self,
+        source: SourceConfig,
+        max_articles: int = 30,
+        known_urls: set[str] | None = None,
+    ) -> list[RawArticle]:
+        """Quét danh sách bài viết từ một nguồn HTML tĩnh (có retry backoff và bỏ qua URL đã có)."""
         articles: list[RawArticle] = []
         seen_urls: set[str] = set()
+        skip_urls = known_urls or set()
 
         with httpx.Client(
             timeout=self.global_cfg.request_timeout,
-            verify=False,
+            verify=source.ssl_verify,
         ) as client:
-            for target_url in source.target_urls[: self.global_cfg.max_pages_per_source]:
+            for target_url in expand_paginated_urls(source, self.global_cfg.max_pages_per_source):
                 try:
-                    list_html = self._fetch_html(client, target_url)
+                    list_html = self._fetch_html(client, target_url, source.id)
                 except Exception as exc:
-                    logger.warning("Lỗi tải trang danh sách %s: %s", target_url, exc)
+                    logger.warning("[%s] Bỏ qua trang danh sách %s: %s", source.id, target_url, exc)
                     continue
 
                 list_soup = BeautifulSoup(list_html, "lxml")
@@ -239,15 +289,15 @@ class StaticHTMLCrawler:
                 for article_url, link_title in discovered:
                     if len(articles) >= max_articles:
                         return articles
-                    if article_url in seen_urls:
+                    if article_url in seen_urls or article_url in skip_urls:
                         continue
                     seen_urls.add(article_url)
 
                     time.sleep(self.global_cfg.delay_between_requests)
                     try:
-                        detail_html = self._fetch_html(client, article_url)
+                        detail_html = self._fetch_html(client, article_url, source.id)
                     except Exception as exc:
-                        logger.debug("Lỗi tải bài viết %s: %s", article_url, exc)
+                        logger.warning("[%s] Lỗi tải bài viết %s: %s", source.id, article_url, exc)
                         continue
 
                     detail_soup = BeautifulSoup(detail_html, "lxml")

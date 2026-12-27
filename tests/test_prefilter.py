@@ -40,3 +40,35 @@ def test_prefilter_passes_valid_tender_and_keeps_monitoring():
     assert res.passed is True
     assert "GPMT" in res.matched_domains
     assert "ENV_GENERAL" in res.matched_domains
+
+
+def test_prefilter_skip_tender_signal_and_unaccent_word_boundary():
+    cfg = load_keywords_config()
+    # Tiêu đề không có tender_signals nhưng là từ nguồn Mua sắm công (skip_tender_signal=True)
+    res_msc = should_process_article(
+        "Lập báo cáo công tác bảo vệ môi trường năm 2026",
+        "Khu công nghiệp A",
+        cfg,
+        skip_tender_signal=True,
+    )
+    assert res_msc.passed is True
+    assert "ENV_GENERAL" in res_msc.matched_domains
+
+    # So khớp không dấu
+    res_unaccent = should_process_article(
+        "Lap bao cao danh gia moi truong chien luoc (DMC)",
+        "Goi thau tu van",
+        cfg,
+        skip_tender_signal=True,
+    )
+    assert res_unaccent.passed is True
+    assert "DTM" in res_unaccent.matched_domains
+
+    # Word boundary: 'dtm' hoặc 'đtm' không được khớp nhầm bên trong từ khác (vd: 'adtmc')
+    res_false = should_process_article(
+        "Mua sắm thiết bị adtmc năm 2026",
+        "Thiết bị văn phòng",
+        cfg,
+        skip_tender_signal=True,
+    )
+    assert res_false.passed is False

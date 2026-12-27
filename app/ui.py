@@ -1,4 +1,3 @@
-import importlib
 import sys
 from pathlib import Path
 
@@ -8,12 +7,6 @@ import streamlit as st
 ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
-
-import app.storage.excel_master as _excel_mod
-import app.storage.gsheets_sync as _gs_mod
-
-importlib.reload(_excel_mod)
-importlib.reload(_gs_mod)
 
 from app.config import load_env_settings, load_sources_config
 from app.pipeline import TenderPipeline
@@ -34,7 +27,7 @@ st.markdown(
     .block-container {
         padding-top: 3.2rem;
         padding-bottom: 1.5rem;
-        max-width: 1400px;
+        max-width: 1440px;
     }
     div[data-testid="stMetric"] {
         background: rgba(255, 255, 255, 0.03);
@@ -62,13 +55,6 @@ GROUP_LABELS = {
 }
 
 
-def _fmt_display_dt(iso_str: str | None) -> str:
-    dt = parse_iso_vn(iso_str)
-    if dt is not None:
-        return dt.strftime("%d/%m/%Y %H:%M")
-    return iso_str or "—"
-
-
 def _fmt_display_date_only(iso_str: str | None) -> str:
     dt = parse_iso_vn(iso_str)
     if dt is not None:
@@ -80,7 +66,7 @@ def _fmt_display_date_only(iso_str: str | None) -> str:
 head_left, b_push, b_open, b_dl = st.columns([3.2, 1.1, 1.1, 1.0], vertical_alignment="center")
 with head_left:
     st.markdown("### 🌿 ETC Tender Intelligence")
-    st.caption("Thu thập gói thầu tư vấn môi trường Miền Nam • Tự động phân loại Cũ / Mới")
+    st.caption("Quản lý theo từng lần quét • Kiểm soát chi tiết gói thầu • Đồng bộ Excel & Google Sheets")
 
 with b_push:
     push_gs_btn = st.button("☁️ Đẩy lên Sheet", use_container_width=True)
@@ -187,16 +173,17 @@ if run_btn:
             for err in summary.errors:
                 st.warning(err)
 
-# --- LOAD DỮ LIỆU ---
-records = storage.load_existing_records()
+# --- LOAD LỊCH SỬ CÁC LẦN QUÉT ---
+all_master_records = storage.load_existing_records()
+run_history = storage.load_run_history()
 
 if push_gs_btn:
-    if not records:
+    if not all_master_records:
         st.warning("Chưa có dữ liệu để đẩy lên Google Sheet.")
     else:
         try:
             msg = sync_to_google_sheets(
-                records,
+                all_master_records,
                 sheet_id=env.google_sheet_id,
                 apps_script_url=env.google_apps_script_url,
                 service_account_file=env.google_service_account_file,
@@ -204,40 +191,73 @@ if push_gs_btn:
             st.success(msg)
         except Exception as exc:
             st.error(f"Không thể đẩy lên Google Sheet: {exc}")
-            with st.expander("Hướng dẫn kết nối nhanh Google Sheet (1 phút)", expanded=True):
-                st.markdown(
-                    f"""
-                    1. Bấm nút **📄 Mở Google Sheet** ở góc trên bên phải.
-                    2. Vào **Tiện ích mở rộng (Extensions) → Apps Script**, dán nội dung file `scripts/google_apps_script.gs`.
-                    3. Nhấn **Deploy → New deployment → Web app** (*Who has access: Anyone*), copy URL dán vào `GOOGLE_APPS_SCRIPT_URL=` trong file `.env`.
-                    """
-                )
-
-# --- KPI CARDS ---
-total_cnt = len(records)
-new_cnt = sum(1 for r in records if get_simple_status(r.closing_date) == "Mới")
-old_cnt = sum(1 for r in records if get_simple_status(r.closing_date) == "Cũ")
-
-k1, k2, k3, k4 = st.columns(4)
-k1.metric("Tổng dự án", total_cnt)
-k2.metric("Mới (Còn hạn)", new_cnt)
-k3.metric("Cũ (Quá hạn)", old_cnt)
-k4.metric("Nguồn đang chọn", len(selected_ids))
-
-st.write("")
 
 # --- TABS ---
-tab_list, tab_sources = st.tabs(["📋 Danh sách dự án", "🗂️ Nguồn & Nhật ký"])
+tab_runs, tab_sources = st.tabs(["🕒 Theo từng lần quét", "🗂️ Nguồn & Nhật ký"])
 
-with tab_list:
-    f1, f2 = st.columns([3.5, 1.2], vertical_alignment="bottom")
+with tab_runs:
+    # Tạo danh sách lựa chọn các phiên quét
+    run_options: list[str] = []
+    run_labels: dict[str, str] = {}
+
+    for h in run_history:
+        run_options.append(h.run_id)
+        cnt_total = len(h.record_fingerprints)
+        run_labels[h.run_id] = (
+            f"🕒 Lần quét {h.started_at} — {cnt_total} gói "
+            f"(+{h.new_records} mới, {h.merged_duplicates} trùng)"
+        )
+
+    legacy_records = storage.get_records_for_run("LEGACY")
+    if legacy_records:
+        run_options.append("LEGACY")
+        run_labels["LEGACY"] = f"📦 Dữ liệu trước đây (chưa chia phiên) — {len(legacy_records)} gói"
+
+    run_options.append("ALL")
+    run_labels["ALL"] = f"🌐 Tất cả các lần quét (Master) — {len(all_master_records)} gói"
+
+    selected_run_id = st.selectbox(
+        "Chọn lần quét để xem & kiểm soát các gói tin thu được",
+        options=run_options,
+        index=0,
+        format_func=lambda rid: run_labels.get(rid, rid),
+    )
+
+    session_records = storage.get_records_for_run(selected_run_id)
+    selected_entry = next((h for h in run_history if h.run_id == selected_run_id), None)
+
+    # KPI Cards cho đúng lần quét đang chọn
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("Gói trong phiên", len(session_records))
+    k2.metric("Đã DUYỆT", sum(1 for r in session_records if r.approval_decision == "DUYỆT"))
+    k3.metric("XEM XÉT", sum(1 for r in session_records if r.approval_decision == "XEM XÉT"))
+    k4.metric("Mới (Còn hạn)", sum(1 for r in session_records if get_simple_status(r.closing_date) == "Mới"))
+
+    if selected_entry is not None:
+        st.caption(
+            f"Quét **{selected_entry.sources_scanned}** nguồn • "
+            f"Thu **{selected_entry.articles_fetched}** bài HTML • "
+            f"Đạt pre-filter **{selected_entry.articles_passed_prefilter}** bài • "
+            f"Hoàn tất lúc `{selected_entry.finished_at}`"
+        )
+
+    # Bộ lọc trong phiên quét
+    f1, f2, f3 = st.columns([2.2, 1.8, 1.0], vertical_alignment="bottom")
     with f1:
         search_text = st.text_input(
-            "Tìm nhanh",
-            placeholder="Nhập tên dự án hoặc nhà thầu...",
+            "Tìm trong lần quét",
+            placeholder="Tìm theo tên dự án, nhà thầu, địa điểm...",
             label_visibility="collapsed",
         )
     with f2:
+        decision_filter = st.pills(
+            "Quyết định",
+            options=["DUYỆT", "XEM XÉT", "THIẾU DỮ LIỆU", "LOẠI"],
+            default=["DUYỆT", "XEM XÉT", "THIẾU DỮ LIỆU", "LOẠI"],
+            selection_mode="multi",
+            label_visibility="collapsed",
+        )
+    with f3:
         status_filter = st.pills(
             "Trạng thái",
             options=["Mới", "Cũ"],
@@ -249,12 +269,14 @@ with tab_list:
     q = (search_text or "").strip().lower()
     filtered = [
         r
-        for r in records
-        if get_simple_status(r.closing_date) in (status_filter or [])
+        for r in session_records
+        if r.approval_decision in (decision_filter or [])
+        and get_simple_status(r.closing_date) in (status_filter or [])
         and (
             not q
             or q in (r.tender_name or "").lower()
             or q in (r.investor or r.source_name).lower()
+            or q in (r.location or "").lower()
         )
     ]
 
@@ -263,34 +285,86 @@ with tab_list:
             [
                 {
                     "STT": idx,
+                    "Quyết định": r.approval_decision,
+                    "Điểm": r.relevance_score,
                     "Tên dự án": r.tender_name or "",
                     "Nhà thầu": r.investor or r.source_name,
                     "Thời gian đăng": _fmt_display_date_only(r.published_date),
-                    "Thời hạn nộp hồ sơ thầu": _fmt_display_date_only(r.closing_date),
-                    "Link chi tiết bài đăng": r.source_url,
+                    "Hạn nộp": _fmt_display_date_only(r.closing_date),
                     "Trạng thái": get_simple_status(r.closing_date),
-                    "Thời gian quét": _fmt_display_date_only(r.scraped_at),
+                    "Link": r.source_url,
                 }
                 for idx, r in enumerate(filtered, start=1)
             ]
         )
-        st.dataframe(
+
+        event = st.dataframe(
             df,
             use_container_width=True,
             hide_index=True,
-            height=480,
+            height=380,
+            on_select="rerun",
+            selection_mode="single-row",
             column_config={
                 "STT": st.column_config.NumberColumn("STT", width="small"),
-                "Tên dự án": st.column_config.TextColumn("Tên dự án", width="large"),
-                "Link chi tiết bài đăng": st.column_config.LinkColumn(
-                    "Link chi tiết bài đăng", display_text="Mở bài viết", width="small"
+                "Quyết định": st.column_config.TextColumn("Quyết định", width="small"),
+                "Điểm": st.column_config.ProgressColumn(
+                    "Điểm", min_value=0, max_value=100, format="%d", width="small"
                 ),
+                "Tên dự án": st.column_config.TextColumn("Tên dự án", width="large"),
                 "Trạng thái": st.column_config.TextColumn("Trạng thái", width="small"),
-                "Thời gian quét": st.column_config.TextColumn("Thời gian quét", width="small"),
+                "Link": st.column_config.LinkColumn("Link", display_text="Mở bài", width="small"),
             },
         )
+
+        # Khung kiểm soát chi tiết gói thầu khi click vào dòng
+        selected_rows = event.selection.rows if event and event.selection else []
+        detail_idx = selected_rows[0] if selected_rows else 0
+        item = filtered[detail_idx]
+
+        st.markdown("---")
+        st.markdown(f"#### 🔍 Kiểm soát chi tiết gói #{detail_idx + 1}: {item.tender_name}")
+        c_left, c_right = st.columns([1.8, 1.2])
+        with c_left:
+            st.markdown(
+                f"**Quyết định:** `{item.approval_decision}` • "
+                f"**Điểm:** `{item.relevance_score}/100` • "
+                f"**Lĩnh vực:** `{', '.join(item.category) or 'Chưa rõ'}`"
+            )
+            bd = item.score_breakdown
+            st.caption(
+                f"Chi tiết điểm — Lĩnh vực: **{bd.domain_fit}/30** | "
+                f"Kỹ thuật: **{bd.technical_fit}/25** | "
+                f"Năng lực: **{bd.capacity_fit}/20** | "
+                f"Khả thi: **{bd.feasibility}/15** | "
+                f"Độ tin cậy: **{bd.data_reliability}/10**"
+            )
+            if item.exclusion_reason:
+                st.error(f"**Lý do loại:** {item.exclusion_reason}")
+            if item.rule_notes:
+                st.info(f"**Ghi chú quy tắc:** {item.rule_notes}")
+            if item.ai_explanation:
+                st.markdown(f"**Nhận xét hệ thống:** {item.ai_explanation}")
+            if item.evidence:
+                st.markdown("**Bằng chứng trích từ bài viết:**")
+                for ev in item.evidence:
+                    st.markdown(f"> {ev}")
+        with c_right:
+            st.markdown(f"**Nhà thầu / CĐT:** {item.investor or item.source_name}")
+            st.markdown(f"**Địa điểm:** {item.location or 'Chưa rõ'}")
+            st.markdown(f"**Ngân sách:** {item.budget or 'Chưa công bố'}")
+            st.markdown(f"**Mã TBMT:** {item.notify_no or '—'} (v{item.notify_version or '00'})")
+            st.markdown(f"**Nguồn:** {item.source_name}")
+            st.markdown(f"🔗 [Mở đúng bài đăng chi tiết]({item.source_url})")
+            if item.document_urls:
+                st.markdown("**Tài liệu đính kèm:**")
+                for d_url in item.document_urls:
+                    st.markdown(f"- [{Path(d_url).name or 'Tài liệu'}]({d_url})")
     else:
-        st.info("Chưa có dữ liệu khớp bộ lọc. Nhấn **🚀 Chạy Quét Ngay** ở thanh bên trái để bắt đầu.")
+        st.info(
+            "Không có gói nào trong phiên quét này (hoặc không khớp bộ lọc). "
+            "Nhấn **🚀 Chạy Quét Ngay** ở thanh bên trái để tạo một lần quét mới."
+        )
 
 with tab_sources:
     src_df = pd.DataFrame(
@@ -308,5 +382,5 @@ with tab_sources:
     )
     st.dataframe(src_df, use_container_width=True, hide_index=True)
     if "last_logs" in st.session_state:
-        st.markdown("#### Nhật ký phiên quét gần nhất")
+        st.markdown("#### Nhật ký phiên quét vừa chạy")
         st.code("\n".join(st.session_state["last_logs"]), language="text")

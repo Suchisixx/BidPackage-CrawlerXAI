@@ -21,7 +21,8 @@ sources:
       - "https://sonnmt.hochiminhcity.gov.vn/"
     fetcher_type: "playwright_dom"
     selectors:
-      item_list: "a[href*='/article/'], a[href*='chao-gia'], a[href*='thong-bao'], a[href*='moi-thau'], a"
+      # Giả định selector phổ biến trên cổng TP.HCM (cần đối chiếu nếu giao diện thay đổi)
+      item_list: "a[href*='/article/'], a[href*='chao-gia'], a[href*='thong-bao'], a[href*='moi-thau'], .news-list a"
       title: "h1, .article-title, .title"
       content: ".article-content, .content-detail, article, main"
       published_date: ".publish-date, .date, time"
@@ -33,6 +34,7 @@ sources:
     enabled: true
     region: "Tây Ninh"
     base_url: "https://snnmt.tayninh.gov.vn"
+    ssl_verify: false
     target_urls:
       - "https://snnmt.tayninh.gov.vn/thong-tin-chuyen-nganh"
       - "https://snnmt.tayninh.gov.vn/"
@@ -71,7 +73,7 @@ sources:
       - "https://snnmt.dongnai.gov.vn/"
     fetcher_type: "static_html"
     selectors:
-      item_list: ".news-item a, .list-news a, a"
+      item_list: ".news-item a, .list-news a, a[href*='thong-bao'], a[href*='dau-thau']"
       title: "h1"
       content: ".detail-content, article, main"
 
@@ -86,7 +88,7 @@ sources:
       - "https://sonnmt.cantho.gov.vn/trang-chu"
     fetcher_type: "static_html"
     selectors:
-      item_list: "a"
+      item_list: "a[href*='/thong-bao/'], a[href*='/moi-truong/'], .news-list a"
       title: "h1"
       content: ".content-detail, article, main"
 
@@ -111,13 +113,18 @@ sources:
     target_urls:
       - "https://muasamcong.mof.gov.vn/web/guest/contractor-selection?render=index"
     fetcher_type: "playwright_api"
+    skip_tender_signal: true
     search_keywords:
       - "đánh giá tác động môi trường"
       - "giấy phép môi trường"
       - "tư vấn môi trường"
-      - "xử lý nước thải"
       - "bảo vệ môi trường"
+      - "xử lý nước thải"
       - "kiểm kê khí nhà kính"
+      - "biến đổi khí hậu"
+      - "khí thải"
+      - "đánh giá môi trường chiến lược"
+      - "cải tạo phục hồi môi trường"
 
   # ==========================================
   # NHÓM 2: WEBSITE ĐẤU THẦU TRONG NƯỚC (PRIORITY 2)
@@ -133,6 +140,11 @@ sources:
       - "https://dauthau.asia/thongbao/moithau/"
       - "https://dauthau.asia/khlcnt/"
     fetcher_type: "playwright_dom"
+    skip_tender_signal: true
+    pagination:
+      param: "page"
+      start: 1
+      max_pages: 2
     selectors:
       item_list: "a[href*='/thongbao/moithau/'], a[href*='/khlcnt/']"
       title: "h1"

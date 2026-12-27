@@ -1,5 +1,6 @@
 from app.models.tender import (
     RawArticle,
+    RunHistoryEntry,
     RunSummary,
     ScoreBreakdown,
     TenderAIResult,
@@ -8,6 +9,7 @@ from app.models.tender import (
 
 __all__ = [
     "RawArticle",
+    "RunHistoryEntry",
     "RunSummary",
     "ScoreBreakdown",
     "TenderAIResult",

@@ -1,6 +1,6 @@
-from app.config import SourceConfig
+from app.config import PaginationConfig, SourceConfig
 from app.crawler.playwright_crawler import parse_muasamcong_item
-from app.crawler.static_crawler import is_probable_detail_url
+from app.crawler.static_crawler import expand_paginated_urls, is_probable_detail_url
 from app.models.tender import TenderMasterRecord
 from app.storage.gsheets_sync import GSHEET_HEADERS, build_gsheet_rows
 
@@ -89,3 +89,20 @@ def test_parse_muasamcong_item_builds_direct_detail_url():
     assert "detail-v2" in art.url
     assert "notifyNo=IB2600612727" in art.url
     assert "27/11/2026 14:00" in art.html_text
+
+
+def test_expand_paginated_urls():
+    src = SourceConfig(
+        id="SRC_TEST",
+        name="Test",
+        group="GROUP_1_OFFICIAL",
+        base_url="https://example.com",
+        target_urls=["https://example.com/thong-bao"],
+        pagination=PaginationConfig(param="page", start=1, max_pages=3),
+    )
+    urls = expand_paginated_urls(src, max_pages_global=3)
+    assert urls == [
+        "https://example.com/thong-bao",
+        "https://example.com/thong-bao?page=2",
+        "https://example.com/thong-bao?page=3",
+    ]

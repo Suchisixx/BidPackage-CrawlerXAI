@@ -49,7 +49,9 @@ class TenderPipeline:
         max_articles_per_source: int = 25,
         use_ai: bool = False,
     ) -> tuple[RunSummary, list[TenderMasterRecord]]:
-        started_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        now_dt = datetime.now()
+        started_at = now_dt.strftime("%Y-%m-%d %H:%M:%S")
+        run_id = now_dt.strftime("%Y-%m-%d_%H-%M-%S")
         summary = RunSummary(started_at=started_at, finished_at=started_at)
 
         selected_sources = [
@@ -61,6 +63,7 @@ class TenderPipeline:
 
         static_crawler = StaticHTMLCrawler(self.sources_cfg.global_settings)
         pw_crawler = PlaywrightCrawler(self.sources_cfg.global_settings)
+        known_urls, known_notify_versions = self.storage.get_known_keys()
 
         raw_articles: list[RawArticle] = []
         for src in selected_sources:
@@ -68,11 +71,16 @@ class TenderPipeline:
             try:
                 if src.fetcher_type == "static_html":
                     items = static_crawler.crawl_source(
-                        src, max_articles=max_articles_per_source
+                        src,
+                        max_articles=max_articles_per_source,
+                        known_urls=known_urls,
                     )
                 else:
                     items = pw_crawler.crawl_source(
-                        src, max_articles=max_articles_per_source
+                        src,
+                        max_articles=max_articles_per_source,
+                        known_urls=known_urls,
+                        known_notify_versions=known_notify_versions,
                     )
                 self._emit(f"  -> Thu được {len(items)} bài HTML từ {src.id}.")
                 raw_articles.extend(items)
@@ -84,9 +92,18 @@ class TenderPipeline:
         summary.articles_fetched = len(raw_articles)
 
         # Pre-filter cấp 1
+        src_skip_map = {
+            s.id: (s.skip_tender_signal or s.fetcher_type == "playwright_api")
+            for s in selected_sources
+        }
         filtered_articles: list[RawArticle] = []
         for art in raw_articles:
-            pf = should_process_article(art.title, art.html_text, self.keywords_cfg)
+            pf = should_process_article(
+                art.title,
+                art.html_text,
+                self.keywords_cfg,
+                skip_tender_signal=src_skip_map.get(art.source_id, False),
+            )
             if pf.passed:
                 filtered_articles.append(art)
 
@@ -135,7 +152,9 @@ class TenderPipeline:
                 )
                 days_rem, dl_status = evaluate_deadline(ai_res.closing_date)
                 fp = compute_fingerprint(
-                    ai_res.tender_name or art.title, ai_res.investor
+                    ai_res.tender_name or art.title,
+                    ai_res.investor,
+                    notify_no=art.notify_no,
                 )
 
                 processed_records.append(
@@ -167,6 +186,9 @@ class TenderPipeline:
                         evidence=ai_res.evidence,
                         source_url=ai_res.source_url,
                         document_urls=ai_res.document_urls,
+                        notify_no=art.notify_no,
+                        notify_version=art.notify_version,
+                        run_id=run_id,
                     )
                 )
 
@@ -174,7 +196,7 @@ class TenderPipeline:
         summary.finished_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
         all_records, new_cnt, excel_merged = self.storage.save_records(
-            deduped_records, run_summary=summary
+            deduped_records, run_summary=summary, run_id=run_id
         )
         summary.new_records = new_cnt
         summary.merged_duplicates = internal_merged + excel_merged
